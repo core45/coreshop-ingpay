@@ -95,9 +95,46 @@ INGPAY_SHOP_KEY=
 INGPAY_API_TOKEN=
 ```
 
+Three more exist with working defaults, so they only need setting to override:
+
+```dotenv
+INGPAY_API_URL=          # null default: resolved from INGPAY_SANDBOX. Set only to point at something else, e.g. a local mock
+INGPAY_SIGNATURE_HEADER=X-Imoje-Signature   # does not replace the two hardcoded candidate headers — see below
+INGPAY_TIMEOUT=10        # seconds, passed straight to the HTTP client's ->timeout()
+```
+
+`INGPAY_SIGNATURE_HEADER` does **not** decide which header the webhook accepts:
+`X-Imoje-Signature` and `X-IngPay-Signature` are always both checked regardless of this
+setting. It only adds a third header name to check first — useful if a proxy or gateway
+renames the header to something outside those two.
+
 Add the display name to `lang/<locale>.json` for every locale in
 `config/laravellocalization.php` (currently `en` and `pl`). Package-internal strings
 live under the `ingpay::` namespace.
+
+## Merchant panel setup
+
+Configure this webhook URL in the ING Pay panel:
+
+```
+https://<your-domain>/payment/ingpay/webhook
+```
+
+That's `POST payment/ingpay/webhook` (route name `ingpay.webhook`), registered
+unconditionally in `routes/web.php` regardless of `ingpay.enabled` — confirmed to match
+the `ingpay.webhook_path` config default.
+
+## Verifying the install
+
+```bash
+php artisan route:list --path=ingpay
+```
+
+Should list `ingpay.webhook`, `ingpay.select`, `ingpay.select.submit`,
+`ingpay.return.success` and `ingpay.return.cancel`.
+
+The fuller operator guide — credential table, rollout checklist, troubleshooting — is at
+`docs/INGPAY.md`.
 
 ## Cards need paperwork first
 
