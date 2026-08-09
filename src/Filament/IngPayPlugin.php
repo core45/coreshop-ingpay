@@ -15,10 +15,16 @@ use Filament\Panel;
  * uninstall.
  *
  * The shared payment-methods overview page in core45/coreshop-payments-core already
- * shows this gateway's registration, flags and currency policy, and the shared refund
- * action already appears for its orders because IngPayPaymentMethod implements
- * RefundablePaymentMethodInterface. A gateway-specific transaction-log resource would
- * go here.
+ * shows this gateway's registration, flags and currency policy.
+ *
+ * The shared RefundOrderAction is attached by the host, on the Orders resource's view
+ * and edit pages. It hides itself unless the order's own payment method implements
+ * RefundablePaymentMethodInterface and reports that order as refundable, which
+ * IngPayPaymentMethod does — so ING Pay orders get the button without this plugin
+ * registering anything. An earlier version of this docblock claimed the action appeared
+ * automatically; it was not wired to any resource at all until it was attached there.
+ *
+ * A gateway-specific transaction-log resource would go here.
  */
 final class IngPayPlugin implements Plugin
 {
