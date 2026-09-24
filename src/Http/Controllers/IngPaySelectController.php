@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Core45\IngPay\Http\Controllers;
 
+use App\Enums\OrderStatus;
 use App\Models\Order;
 use Core45\IngPay\Contracts\IngPayClient;
 use Core45\IngPay\Enums\IngPayPaymentMethodCode;
 use Core45\IngPay\Exceptions\IngPayApiException;
 use Core45\IngPay\IngPayPaymentMethod;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -127,11 +129,30 @@ final class IngPaySelectController extends Controller
         return redirect()->away($transaction->redirectUrl);
     }
 
+    /**
+     * An unpaid order that may still take money. Refused exactly like a missing order:
+     *
+     * - a CANCELLED or REFUNDED order, which is not going to be fulfilled;
+     * - an order whose loyalty points were already given back (PaymentFailed or the stale-unpaid
+     *   return). The customer may have spent them since, so paying now would make respend() drive
+     *   the balance negative and ship both orders.
+     *
+     * status_id is nullable and SQL `NOT IN` drops NULL rows, hence the explicit whereNull().
+     */
     private function findOrder(string $uuid): ?Order
     {
         /** @var class-string<Order> $model */
         $model = config('payments-core.order_model', Order::class);
 
-        return $model::query()->where('uuid', $uuid)->where('paid', false)->first();
+        return $model::query()
+            ->where('uuid', $uuid)
+            ->where('paid', false)
+            ->where(fn (Builder $query): Builder => $query
+                ->whereNull('status_id')
+                ->orWhereNotIn('status_id', [OrderStatus::CANCELLED->value, OrderStatus::REFUNDED->value]))
+            ->where(fn (Builder $query): Builder => $query
+                ->where('loyalty_points_spent', '<=', 0)
+                ->orWhereNull('loyalty_points_returned_at'))
+            ->first();
     }
 }
