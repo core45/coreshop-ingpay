@@ -10,6 +10,7 @@ use Core45\IngPay\Contracts\IngPayClient;
 use Core45\IngPay\Enums\IngPayPaymentMethodCode;
 use Core45\IngPay\Exceptions\IngPayApiException;
 use Core45\IngPay\IngPayPaymentMethod;
+use Core45\Payments\Support\OrderReturnReference;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -93,8 +94,8 @@ final class IngPaySelectController extends Controller
                 customerFirstName: (string) $model->first_name,
                 customerLastName: (string) $model->family_name,
                 customerEmail: (string) $model->contact_email,
-                successReturnUrl: route('ingpay.return.success'),
-                failureReturnUrl: route('ingpay.return.cancel'),
+                successReturnUrl: OrderReturnReference::appendTo(route('ingpay.return.success'), $model),
+                failureReturnUrl: OrderReturnReference::appendTo(route('ingpay.return.cancel'), $model),
                 notificationUrl: route('ingpay.webhook'),
                 title: __('ingpay::messages.transaction_title', ['order' => $model->uuid]),
                 locale: app()->getLocale(),
