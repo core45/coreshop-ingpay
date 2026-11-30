@@ -33,13 +33,13 @@ transaction status; refunds are a separate resource.
 value, so "select ING Pay → redirect → pick your bank there" is simply not what the
 direct API does.
 
-Rather than push a sub-method selector into the monolith's checkout —
+Rather than push a sub-method selector into the host application's checkout —
 `ProcessablePaymentMethodInterface::processPayment(Order $order)` has nowhere to carry
 the choice — the package owns the route. `processPayment()` redirects to
 `ingpay.select`, that page asks BLIK / bank / card, and only then is the transaction
 created. BLIK is two steps because its 6-digit code must be collected first. This is how
 BitBag's `InitializePaymentController` works, and it is what preserves the
-zero-monolith-edit property.
+zero-host-edit property.
 
 ## Webhook
 
@@ -108,9 +108,9 @@ INGPAY_TIMEOUT=10        # seconds, passed straight to the HTTP client's ->timeo
 setting. It only adds a third header name to check first — useful if a proxy or gateway
 renames the header to something outside those two.
 
-Add the display name to `lang/<locale>.json` for every locale in
-`config/laravellocalization.php` (currently `en` and `pl`). Package-internal strings
-live under the `ingpay::` namespace.
+The package ships its strings (display name, selection page, errors) under the `ingpay::`
+namespace for `en` and `pl` (`resources/lang/`). For any other locale the host
+application adds its own translations, for example `lang/vendor/ingpay/<locale>/messages.php`.
 
 ## Merchant panel setup
 
@@ -133,8 +133,119 @@ php artisan route:list --path=ingpay
 Should list `ingpay.webhook`, `ingpay.select`, `ingpay.select.submit`,
 `ingpay.return.success` and `ingpay.return.cancel`.
 
-The fuller operator guide — credential table, rollout checklist, troubleshooting — is at
-`docs/INGPAY.md`.
+## Credentials
+
+All four come from one place in the merchant panel: *Shops* → your shop → *Details* →
+*Data for integration*.
+
+| Panel label | `.env` variable |
+|---|---|
+| Merchant ID | `INGPAY_MERCHANT_ID` |
+| Shop ID | `INGPAY_SERVICE_ID` |
+| Shop key | `INGPAY_SHOP_KEY` |
+| Authorisation token | `INGPAY_API_TOKEN` |
+
+Sandbox and production credentials are requested **separately** from ING and both have
+lead time; ask for them before they are needed. `INGPAY_SANDBOX` selects the sandbox or
+production host; it does not switch credentials, so change both together.
+
+## Configuration
+
+`config/ingpay.php` (override with `--tag=ingpay-config`):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled`, `active`, `show_on_frontend` | `INGPAY_ENABLED` (false) | One variable switches the gateway on and off. A host entry in `config/payment-methods.php` still overrides per key |
+| `sandbox` | `INGPAY_SANDBOX` (true) | Chooses `sandbox_api_url` or `production_api_url` |
+| `supported_currencies` | the shop's base currency only | Widen deliberately; ING accepts PLN EUR USD GBP CHF SEK HUF CZK BGN RON |
+| `enabled_methods` | `blik`, `pbl` | Sub-methods offered on the selection page. Valid: `blik`, `pbl`, `card`, `gpay`, `applepay`, `imoje_paylater` |
+| `webhook_path` | `payment/ingpay/webhook` | Must match `routes/web.php` |
+| `timeout` | `INGPAY_TIMEOUT` (10 s) | HTTP client timeout |
+
+## How a payment flows
+
+1. The customer picks ING Pay at checkout; `processPayment()` redirects to
+   `/payment/ingpay/select/{order uuid}`.
+2. The customer picks BLIK / bank / card (BLIK then asks for its 6-digit code). Only
+   unpaid orders can be paid here: a missing, paid, cancelled or refunded order, or one
+   whose loyalty points were already given back, is sent to the checkout failure page.
+3. The transaction is created (`orderId` is the order's `uuid`; the gateway transaction
+   id is stored in `payment_gateway_order_id`, the gateway name as `ingpay`) and the
+   customer is redirected to ING Pay.
+4. ING Pay calls the webhook. `settled` marks the order paid through the shared
+   `MarkOrderAsPaid` action; `rejected`, `cancelled` and `error` dispatch
+   `PaymentFailed`, which releases the stock reservation; any other status (`new`,
+   `pending`, `authorized`) is logged and acknowledged.
+5. The customer returns to `/payment/ingpay/success` or `/payment/ingpay/cancel`, which
+   redirect to the checkout success or failure page (route names from
+   `payments-core.routes.checkout_success` / `checkout_failed`). The return URL carries an
+   order reference so a customer who lost their session still lands correctly.
+
+**The webhook is the source of truth for `paid`, not the return URL.** A customer can
+close the tab, and the return URL can be visited by anyone who knows it.
+
+A failed signature answers `401`; a notification without a `transaction` object (for
+example an expired payment link) or for an unknown order is acknowledged `200`.
+
+## Refunds
+
+`IngPayPaymentMethod` implements `RefundablePaymentMethodInterface`: full and partial
+refunds, amounts in the smallest currency unit. `canRefund()` asks the gateway whether
+the transaction is refundable before the shared refund action offers itself. The action
+is attached by the host to its Orders resource (see Host duties).
+
+## Host duties
+
+The package needs these from the host application:
+
+- `core45/coreshop-payments-core` and an Order model (`payments-core.order_model`) with
+  `uuid`, `paid`, `status_id`, `total`, `total_in_currency`, `currency_code`,
+  `first_name`, `family_name`, `contact_email`, `payment_gateway_name` and
+  `payment_gateway_order_id`.
+- Checkout success and failure routes (default names `front.checkout.payment.success` and
+  `front.checkout.payment.failed`, or set `payments-core.routes.*`).
+- The shared refund action attached to the Orders resource, if refunds from the panel are
+  wanted.
+- Translations for locales other than `en` and `pl`.
+
+## Production rollout
+
+1. Request production credentials (separate from sandbox).
+2. Configure the production webhook URL in the panel.
+3. Deploy with `INGPAY_ENABLED=false` and confirm nothing changed.
+4. Flip to `true`, then rebuild caches (`config:clear && config:cache`, and
+   `filament:optimize-clear && filament:optimize` where used). Routes register
+   unconditionally, but the `active` flag comes from config and admin resources come from
+   the panel component cache; flipping without a rebuild leaves the gateway half-wired.
+5. `php artisan route:list --path=ingpay` should show the webhook, and the method should
+   appear at checkout.
+6. One real low-value transaction, then a refund test.
+7. Watch the logs for the first week: `IngPay webhook`, `IngPay API error`,
+   `PAYMENT ERROR`.
+
+## Troubleshooting
+
+- **Payments start but never confirm.** The webhook is not arriving or not verifying.
+  Check `route:list --path=ingpay` shows it (a route cache built before the package was
+  installed will not), then look for `IngPay webhook: signature verification failed` in
+  the logs. The signature is `hash(rawBody . shopKey, alg)`, **not** an HMAC.
+- **Nothing in the logs at all.** Check whether a firewall, bot-blocking middleware or WAF
+  on the host bans the gateway's source IP.
+- **406 from the gateway.** That payment method or channel is disabled on the account,
+  most often cards before the PCI paperwork has cleared.
+- **422 from the gateway.** Usually an address or an empty optional field. The package
+  never sends `billing`/`shipping` for exactly this reason.
+
+## Privacy
+
+Sent to ING Pay: order amount and currency, the order's `uuid` and a title, the
+customer's first name, last name and email, the interface language, the return and
+notification URLs, and the BLIK code the customer typed. No postal address or phone is
+sent. Webhook logs never contain the raw body or credentials; a rejected signature logs
+the caller's IP.
+
+References: API docs <https://bump.sh/pgw/doc/imoje-api-en>, merchant panel
+<https://pay.ing.pl>. API knowledge (not code) reused from BitBagCommerce/SyliusIngPayPlugin (MIT).
 
 ## Cards need paperwork first
 

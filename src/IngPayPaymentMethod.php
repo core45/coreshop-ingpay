@@ -65,7 +65,7 @@ final class IngPayPaymentMethod extends AbstractPaymentMethod implements Process
      * `paymentMethod` and `paymentMethodCode` on every create, and there is nowhere in
      * this one-argument signature to carry the customer's choice — so the package owns
      * a route that asks (and, for BLIK, collects the 6-digit code) and creates the
-     * transaction afterwards. The monolith's checkout is untouched.
+     * transaction afterwards. The host application's checkout is untouched.
      */
     public function processPayment(Order $order): RedirectResponse
     {

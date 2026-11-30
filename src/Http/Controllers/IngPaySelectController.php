@@ -23,8 +23,8 @@ use Illuminate\Support\Facades\Log;
  *
  * `POST /{merchantId}/transaction` requires both `paymentMethod` and
  * `paymentMethodCode`, and there is no "let ING decide" value — so somebody has to ask
- * the customer. Asking here rather than in the monolith's checkout is what keeps this
- * gateway a zero-monolith-edit install: `processPayment()` keeps its one-argument
+ * the customer. Asking here rather than in the host application's checkout is what keeps this
+ * gateway a zero-host-edit install: `processPayment()` keeps its one-argument
  * signature and just redirects to `ingpay.select`.
  *
  * BLIK is a two-step flow because its 6-digit code has to be collected before the
@@ -87,7 +87,7 @@ final class IngPaySelectController extends Controller
                 amount: $paymentMethod->chargeableAmount($model),
                 currency: (string) ($model->currency_code ?: config('money.defaultCurrency', 'PLN')),
                 // uuid, not session_id: it is the stable identifier the webhook resolves
-                // against, and what the TubaPay listeners already key on.
+                // against, and what the webhook looks the order up by.
                 orderReference: (string) $model->uuid,
                 paymentMethod: $method->paymentMethod(),
                 paymentMethodCode: $method->paymentMethodCode(),

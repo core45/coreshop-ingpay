@@ -9,7 +9,7 @@ namespace Core45\IngPay\Enums;
  *
  * `POST /{merchantId}/transaction` requires BOTH `paymentMethod` and
  * `paymentMethodCode` on every create — there is no "let ING decide" value. That is
- * why the package owns a selection route instead of the monolith's checkout gaining a
+ * why the package owns a selection route instead of the host application's checkout gaining a
  * sub-method selector: `processPayment(Order $order)` keeps its one-argument signature
  * and simply redirects to `ingpay.select`.
  *
