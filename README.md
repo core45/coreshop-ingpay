@@ -165,7 +165,11 @@ production host; it does not switch credentials, so change both together.
 ## How a payment flows
 
 1. The customer picks ING Pay at checkout; `processPayment()` redirects to
-   `/payment/ingpay/select/{order uuid}`.
+   `/payment/ingpay/select/{order uuid}` with the signed reference of the order (`order` and
+   `order_signature`, from `OrderReturnReference` in `coreshop-payments-core`). The page
+   and its form need that reference; without it they answer as for a missing order. Build
+   links to them with `Core45\IngPay\Support\PaymentPageLink::to('ingpay.select', $order)`,
+   not with `route()` alone.
 2. The customer picks BLIK / bank / card (BLIK then asks for its 6-digit code). Only
    unpaid orders can be paid here: a missing, paid, cancelled or refunded order, or one
    whose loyalty points were already given back, is sent to the checkout failure page.

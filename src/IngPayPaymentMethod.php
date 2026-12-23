@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Core45\IngPay;
 
 use App\Models\Order;
+use Core45\IngPay\Support\PaymentPageLink;
 use Core45\Payments\AbstractPaymentMethod;
 use Core45\Payments\Contracts\ProcessablePaymentMethodInterface;
 use Core45\Payments\Contracts\RefundablePaymentMethodInterface;
@@ -71,7 +72,7 @@ final class IngPayPaymentMethod extends AbstractPaymentMethod implements Process
     {
         $this->storeOrderSessionId($order);
 
-        return new RedirectResponse(route('ingpay.select', ['order' => $order->uuid]));
+        return new RedirectResponse(PaymentPageLink::to('ingpay.select', $order));
     }
 
     /**

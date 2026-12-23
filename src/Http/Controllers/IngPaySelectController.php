@@ -10,6 +10,7 @@ use Core45\IngPay\Contracts\IngPayClient;
 use Core45\IngPay\Enums\IngPayPaymentMethodCode;
 use Core45\IngPay\Exceptions\IngPayApiException;
 use Core45\IngPay\IngPayPaymentMethod;
+use Core45\IngPay\Support\PaymentPageLink;
 use Core45\Payments\Support\OrderReturnReference;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -34,7 +35,7 @@ final class IngPaySelectController extends Controller
 {
     public function show(Request $request, string $order): View|RedirectResponse
     {
-        $model = $this->findOrder($order);
+        $model = $this->findOrder($request, $order);
 
         if (!$model) {
             return redirect()->route('front.checkout.payment.failed');
@@ -44,6 +45,7 @@ final class IngPaySelectController extends Controller
 
         return view('ingpay::select', [
             'order' => $model,
+            'submitUrl' => PaymentPageLink::to('ingpay.select.submit', $model),
             'methods' => IngPayPaymentMethodCode::enabled(),
             'selected' => $selected,
             // Step two: BLIK asks for the code on the same page once it is chosen.
@@ -53,7 +55,7 @@ final class IngPaySelectController extends Controller
 
     public function submit(Request $request, string $order, IngPayClient $client): RedirectResponse
     {
-        $model = $this->findOrder($order);
+        $model = $this->findOrder($request, $order);
 
         if (!$model) {
             return redirect()->route('front.checkout.payment.failed');
@@ -73,10 +75,7 @@ final class IngPaySelectController extends Controller
         // Send the customer back for the code rather than creating a transaction that
         // cannot complete.
         if ($method->requiresBlikCode() && empty($validated['blik_code'])) {
-            return redirect()->route('ingpay.select', [
-                'order' => $model->uuid,
-                'method' => $method->value,
-            ]);
+            return redirect()->to(PaymentPageLink::to('ingpay.select', $model, ['method' => $method->value]));
         }
 
         /** @var IngPayPaymentMethod $paymentMethod */
@@ -133,6 +132,7 @@ final class IngPaySelectController extends Controller
     /**
      * An unpaid order that may still take money. Refused exactly like a missing order:
      *
+     * - a request without the signed reference of the order;
      * - a CANCELLED or REFUNDED order, which is not going to be fulfilled;
      * - an order whose loyalty points were already given back (PaymentFailed or the stale-unpaid
      *   return). The customer may have spent them since, so paying now would make respend() drive
@@ -140,8 +140,12 @@ final class IngPaySelectController extends Controller
      *
      * status_id is nullable and SQL `NOT IN` drops NULL rows, hence the explicit whereNull().
      */
-    private function findOrder(string $uuid): ?Order
+    private function findOrder(Request $request, string $uuid): ?Order
     {
+        if (!PaymentPageLink::isValid($request, $uuid)) {
+            return null;
+        }
+
         /** @var class-string<Order> $model */
         $model = config('payments-core.order_model', Order::class);
 

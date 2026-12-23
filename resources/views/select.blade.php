@@ -11,7 +11,7 @@
             </div>
         @endif
 
-        <form method="POST" action="{{ route('ingpay.select.submit', ['order' => $order->uuid]) }}" class="mt-6 space-y-4">
+        <form method="POST" action="{{ $submitUrl }}" class="mt-6 space-y-4">
             @csrf
 
             <div class="space-y-2">
