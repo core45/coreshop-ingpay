@@ -134,9 +134,9 @@ final class IngPaySelectController extends Controller
      *
      * - a request without the signed reference of the order;
      * - a CANCELLED or REFUNDED order, which is not going to be fulfilled;
-     * - an order whose loyalty points were already given back (PaymentFailed or the stale-unpaid
-     *   return). The customer may have spent them since, so paying now would make respend() drive
-     *   the balance negative and ship both orders.
+     * - an order whose loyalty points were already given back (the stale-unpaid return). The
+     *   customer may have spent them since, so paying now would make respend() drive the balance
+     *   negative and ship both orders.
      *
      * status_id is nullable and SQL `NOT IN` drops NULL rows, hence the explicit whereNull().
      */

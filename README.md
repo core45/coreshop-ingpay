@@ -177,9 +177,11 @@ production host; it does not switch credentials, so change both together.
    id is stored in `payment_gateway_order_id`, the gateway name as `ingpay`) and the
    customer is redirected to ING Pay.
 4. ING Pay calls the webhook. `settled` marks the order paid through the shared
-   `MarkOrderAsPaid` action; `rejected`, `cancelled` and `error` dispatch
-   `PaymentFailed`, which releases the stock reservation; any other status (`new`,
-   `pending`, `authorized`) is logged and acknowledged.
+   `MarkOrderAsPaid` action; any other status is logged and acknowledged. That includes
+   `rejected`, `cancelled` and `error`: they end one transaction, not the order. The order
+   keeps its stock reservation, and the customer can pay it again on the selection page.
+   No `PaymentFailed` event is sent. What an order holds is given back by the host when the
+   order stays unpaid (see Host duties).
 5. The customer returns to `/payment/ingpay/success` or `/payment/ingpay/cancel`, which
    redirect to the checkout success or failure page (route names from
    `payments-core.routes.checkout_success` / `checkout_failed`). The return URL carries an
@@ -206,6 +208,9 @@ The package needs these from the host application:
   `uuid`, `paid`, `status_id`, `total`, `total_in_currency`, `currency_code`,
   `first_name`, `family_name`, `contact_email`, `payment_gateway_name` and
   `payment_gateway_order_id`.
+- Scheduled jobs that release what an unpaid order holds: its stock reservation and, where
+  the shop has them, spent loyalty points and reserved gift vouchers. This package never
+  releases them after a failed payment.
 - Checkout success and failure routes (default names `front.checkout.payment.success` and
   `front.checkout.payment.failed`, or set `payments-core.routes.*`).
 - The shared refund action attached to the Orders resource, if refunds from the panel are

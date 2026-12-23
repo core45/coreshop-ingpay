@@ -8,7 +8,6 @@ use App\Models\Order;
 use Core45\IngPay\Enums\IngPayStatus;
 use Core45\IngPay\Services\IngPaySignatureVerifier;
 use Core45\Payments\Actions\MarkOrderAsPaid;
-use Core45\Payments\Events\PaymentFailed;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -80,7 +79,7 @@ final class IngPayWebhookController extends Controller
 
         match (true) {
             $status?->isPaid() === true => $this->confirm($markOrderAsPaid, $order, $transaction),
-            $status?->isFailure() === true => $this->fail($order, $statusValue),
+            $status?->isFailure() === true => $this->logFailedAttempt($order, $transaction, $statusValue),
             default => Log::info('IngPay webhook: status ignored', [
                 'order' => $order->uuid,
                 'status' => $statusValue,
@@ -111,9 +110,21 @@ final class IngPayWebhookController extends Controller
         }
     }
 
-    private function fail(Order $order, string $statusValue): void
+    /**
+     * No PaymentFailed: it gives back the stock and everything else held for the order, but the
+     * notice is about one transaction. The customer can pay the order again on the selection page,
+     * or already has another transaction open, and that payment would then be late. An order that is
+     * never paid gives back what it holds when its reservation expires.
+     *
+     * @param  array<string, mixed>  $transaction
+     */
+    private function logFailedAttempt(Order $order, array $transaction, string $statusValue): void
     {
-        event(new PaymentFailed($order, 'ingpay', $statusValue));
+        Log::info('IngPay webhook: payment attempt failed', [
+            'order' => $order->uuid,
+            'transaction_id' => $transaction['id'] ?? null,
+            'status' => $statusValue,
+        ]);
     }
 
     /**
