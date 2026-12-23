@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -119,14 +120,37 @@ final class IngPaySelectController extends Controller
             return back()->withErrors(['method' => __('ingpay::messages.select.gateway_error')]);
         }
 
-        // save(), not saveQuietly(): MarkOrderAsPaid uses save() on the confirmation
-        // path, so observers fire there; making the initiation path quiet would be an
-        // unexplained inconsistency.
-        $model->payment_gateway_name = 'ingpay';
-        $model->payment_gateway_order_id = $transaction->id;
-        $model->save();
+        if (!$this->storeTransactionId($model, $transaction->id)) {
+            return redirect()->to(OrderReturnReference::localizedRoute(
+                (string) config('payments-core.routes.checkout_success', 'front.checkout.payment.success'),
+                $model,
+            ));
+        }
 
         return redirect()->away($transaction->redirectUrl);
+    }
+
+    /**
+     * Stores the id of the new transaction, unless the order was paid while ING Pay was asked:
+     * then the stored id belongs to that payment, a refund needs it, and the customer must not
+     * pay again.
+     */
+    private function storeTransactionId(Order $order, string $transactionId): bool
+    {
+        return DB::transaction(function () use ($order, $transactionId): bool {
+            if ($order->newQuery()->whereKey($order->getKey())->lockForUpdate()->value('paid')) {
+                return false;
+            }
+
+            // save(), not saveQuietly(): MarkOrderAsPaid uses save() on the confirmation
+            // path, so observers fire there; making the initiation path quiet would be an
+            // unexplained inconsistency.
+            $order->payment_gateway_name = 'ingpay';
+            $order->payment_gateway_order_id = $transactionId;
+            $order->save();
+
+            return true;
+        });
     }
 
     /**

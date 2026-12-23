@@ -104,10 +104,35 @@ final class IngPayWebhookController extends Controller
         ]);
 
         if (!$confirmed) {
+            $this->logAlreadyPaid($order, $transaction);
+        }
+    }
+
+    /**
+     * The transaction that paid the order is a replayed delivery; another one is a second
+     * payment that somebody has to refund.
+     *
+     * @param  array<string, mixed>  $transaction
+     */
+    private function logAlreadyPaid(Order $order, array $transaction): void
+    {
+        // Read again: the order may have been paid after this request read it.
+        $paidTransactionId = $order->fresh()?->payment_gateway_order_id;
+        $transactionId = $transaction['id'] ?? null;
+
+        if ($paidTransactionId === $transactionId) {
             Log::info('IngPay webhook: duplicate delivery for an already-paid order', [
                 'order' => $order->uuid,
             ]);
+
+            return;
         }
+
+        Log::critical('IngPay webhook: second payment for an already-paid order, check it in the ING Pay panel', [
+            'order' => $order->uuid,
+            'paid_transaction_id' => $paidTransactionId,
+            'new_transaction_id' => $transactionId,
+        ]);
     }
 
     /**

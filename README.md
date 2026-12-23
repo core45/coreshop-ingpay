@@ -175,13 +175,18 @@ production host; it does not switch credentials, so change both together.
    whose loyalty points were already given back, is sent to the checkout failure page.
 3. The transaction is created (`orderId` is the order's `uuid`; the gateway transaction
    id is stored in `payment_gateway_order_id`, the gateway name as `ingpay`) and the
-   customer is redirected to ING Pay.
+   customer is redirected to ING Pay. If the order was paid while the transaction was being
+   created, the stored id stays and the customer is sent to the checkout success page.
 4. ING Pay calls the webhook. `settled` marks the order paid through the shared
    `MarkOrderAsPaid` action; any other status is logged and acknowledged. That includes
    `rejected`, `cancelled` and `error`: they end one transaction, not the order. The order
    keeps its stock reservation, and the customer can pay it again on the selection page.
    No `PaymentFailed` event is sent. What an order holds is given back by the host when the
-   order stays unpaid (see Host duties).
+   order stays unpaid (see Host duties). A `settled` notice for an order that is already
+   paid changes nothing. If it names another transaction than the recorded one, the log gets
+   the critical entry `IngPay webhook: second payment for an already-paid order, check it in
+   the ING Pay panel` with both transaction ids. Staff must watch it: the customer may have
+   paid twice.
 5. The customer returns to `/payment/ingpay/success` or `/payment/ingpay/cancel`, which
    redirect to the checkout success or failure page (route names from
    `payments-core.routes.checkout_success` / `checkout_failed`). The return URL carries an
